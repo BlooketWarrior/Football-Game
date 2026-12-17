@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Apex Gridiron — Arcade Football</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #090d16;
+      color: #f8fafc;
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+    .font-sport { font-family: 'Chakra Petch', sans-serif; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+    .btn-arcade {
+      transition: all 0.15s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .btn-arcade:hover { transform: translateY(-2px); filter: brightness(1.1); }
+    .btn-arcade:active { transform: translateY(1px); }
+    .card-rarity-Bronze { border-color: #b45309; background: linear-gradient(145deg, #451a03, #1c1917); }
+    .card-rarity-Silver { border-color: #cbd5e1; background: linear-gradient(145deg, #334155, #0f172a); }
+    .card-rarity-Gold { border-color: #eab308; background: linear-gradient(145deg, #713f12, #1e1b4b); }
+    .card-rarity-Elite { border-color: #38bdf8; background: linear-gradient(145deg, #0c4a6e, #312e81, #581c87); box-shadow: 0 0 22px rgba(56, 189, 248, 0.45); }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(132, 204, 22, 0.5); }
+      50% { box-shadow: 0 0 0 10px rgba(132, 204, 22, 0); }
+    }
+    .pulse-ring { animation: pulseBorder 1.8s infinite; }
+    @keyframes bannerPop {
+      0% { transform: scale(0.7) translateY(-10px); opacity: 0; }
+      15% { transform: scale(1.05) translateY(0); opacity: 1; }
+      85% { transform: scale(1) translateY(0); opacity: 1; }
+      100% { transform: scale(0.95) translateY(-8px); opacity: 0; }
+    }
+    .banner-anim { animation: bannerPop 2.2s forwards; }
+  </style>
+</head>
+<body class="relative overflow-hidden">
+
+  <!-- FULLSCREEN GAME CANVAS -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- EVENT CALLOUT BANNER (TOUCHDOWN, FIELD GOAL, ETC.) -->
+  <div id="eventBanner" class="pointer-events-none fixed inset-x-0 top-16 flex justify-center z-40 hidden">
+    <div id="eventBannerText" class="font-sport font-bold italic text-4xl sm:text-6xl px-8 py-3 rounded-xl border-2 border-white/30 bg-slate-900/90 text-white tracking-wider shadow-2xl">
+      TOUCHDOWN!
+    </div>
+  </div>
+
+  <!-- REPLAY INDICATOR -->
+  <div id="replayBadge" class="hidden fixed top-4 right-4 z-30 flex items-center gap-2 bg-red-600/90 text-white px-4 py-1.5 rounded-full font-sport font-bold tracking-widest text-sm border border-white/30 shadow-lg">
+    <span class="w-2.5 h-2.5 rounded-full bg-white animate-pulse"></span>
+    INSTANT REPLAY
+  </div>
+
+  <!-- TOP-LEFT QUICK RETURN / AUDIO TOGGLE -->
+  <div id="topControls" class="fixed top-3 left-3 z-30 flex items-center gap-2 hidden">
+    <button onclick="UI.openMenu()" class="glass-panel btn-arcade px-3 py-1.5 rounded-lg text-xs font-bold tracking-wider text-slate-200 hover:text-white">
+      ☰ MENU
+    </button>
+    <button id="muteBtn" onclick="AudioFX.toggleMute()" class="glass-panel btn-arcade px-3 py-1.5 rounded-lg text-xs font-bold tracking-wider text-slate-200">
+      🔊 SFX
+    </button>
+    <button onclick="Game.triggerManualReplay()" class="glass-panel btn-arcade px-3 py-1.5 rounded-lg text-xs font-bold tracking-wider text-amber-300">
+      ↺ REPLAY
+    </button>
+  </div>
+
+  <!-- RIGHT-SIDE THROW POWER / ACCURACY METER -->
+  <div id="throwMeterWrap" class="hidden fixed right-4 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-1.5 pointer-events-none">
+    <span class="font-sport text-[10px] font-bold tracking-widest text-white/90 bg-slate-900/80 px-2 py-0.5 rounded">PWR</span>
+    <div class="w-6 h-48 rounded-full bg-slate-900/90 border border-white/25 p-1 relative overflow-hidden shadow-xl">
+      <!-- Sweet spot zone -->
+      <div class="absolute inset-x-0 top-[14%] h-[22%] bg-lime-400/30 border-y border-lime-400/70"></div>
+      <div id="throwMeterFill" class="w-full bg-gradient-to-t from-amber-500 via-lime-400 to-red-500 rounded-full absolute bottom-1 left-0 right-0" style="height: 0%;"></div>
+    </div>
+    <span id="throwTargetLabel" class="font-sport text-[10px] font-bold text-lime-300 bg-slate-900/80 px-2 py-0.5 rounded">HOLD SPACE</span>
+  </div>
+
+  <!-- BOTTOM HUD: SCOREBOARD + PLAYBOOK + STAMINA/SKILL MOVES -->
+  <div id="gameHUD" class="hidden fixed bottom-0 inset-x-0 z-20 flex flex-col items-center p-2 sm:p-3 gap-2 pointer-events-none">
+    
+    <!-- PRE-SNAP PLAYBOOK BAR -->
+    <div id="playbookBar" class="pointer-events-auto flex flex-wrap justify-center gap-1.5 sm:gap-2">
+      <button onclick="Game.selectPlay('Slants')" data-play="Slants" class="play-btn btn-arcade glass-panel px-3 py-1.5 rounded-lg text-xs font-sport font-bold border-lime-400/80 text-lime-300">
+        1. QUICK SLANTS
+      </button>
+      <button onclick="Game.selectPlay('FourVerts')" data-play="FourVerts" class="play-btn btn-arcade glass-panel px-3 py-1.5 rounded-lg text-xs font-sport font-bold text-slate-200">
+        2. FOUR VERTICALS
+      </button>
+      <button onclick="Game.selectPlay('InsideZone')" data-play="InsideZone" class="play-btn btn-arcade glass-panel px-3 py-1.5 rounded-lg text-xs font-sport font-bold text-slate-200">
+        3. INSIDE ZONE RUN
+      </button>
+      <button onclick="Game.selectPlay('FieldGoal')" data-play="FieldGoal" class="play-btn btn-arcade glass-panel px-3 py-1.5 rounded-lg text-xs font-sport font-bold text-amber-300">
+        4. FIELD GOAL
+      </button>
+      <button onclick="Game.snapOrKick()" class="btn-arcade pulse-ring bg-lime-500 hover:bg-lime-400 text-slate-950 font-sport font-bold px-4 py-1.5 rounded-lg text-xs tracking-wider shadow-lg">
+        SNAP [SPACE]
+      </button>
+    </div>
+
+    <!-- LIVE SKILL MOVES & STAMINA BAR -->
+    <div id="skillBar" class="hidden pointer-events-auto flex items-center gap-2 glass-panel px-3 py-1.5 rounded-xl">
+      <div class="flex flex-col w-24 sm:w-32">
+        <div class="flex justify-between text-[10px] font-sport font-bold text-slate-300">
+          <span>STAMINA</span><span id="staminaVal">100</span>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden mt-0.5">
+          <div id="staminaFill" class="h-full bg-gradient-to-r from-cyan-400 to-lime-400 transition-all duration-75" style="width:100%"></div>
+        </div>
+      </div>
+      <button onclick="Game.triggerSkill('JukeLeft')" id="btnJuke" class="btn-arcade bg-slate-800 hover:bg-slate-700 border border-white/15 px-2.5 py-1 rounded text-[11px] font-sport font-bold">
+        JUKE [Q/E]
+      </button>
+      <button onclick="Game.triggerSkill('Spin')" id="btnSpin" class="btn-arcade bg-slate-800 hover:bg-slate-700 border border-white/15 px-2.5 py-1 rounded text-[11px] font-sport font-bold">
+        SPIN [C]
+      </button>
+      <button onclick="Game.triggerSkill('StiffArm')" id="btnStiff" class="btn-arcade bg-slate-800 hover:bg-slate-700 border border-white/15 px-2.5 py-1 rounded text-[11px] font-sport font-bold">
+        STIFF-ARM [V]
+      </button>
+    </div>
+
+    <!-- BROADCAST SCOREBOARD BAR -->
+    <div class="w-full max-w-4xl glass-panel rounded-xl px-3 sm:px-5 py-2 flex items-center justify-between text-xs sm:text-sm font-sport font-bold border-white/20 shadow-2xl">
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div id="sbHomeBadge" class="w-3 h-6 rounded-sm bg-[#005A5B]"></div>
+        <span id="sbHomeName" class="tracking-wider">MTK</span>
+        <span id="sbHomeScore" class="text-lg sm:text-2xl text-white">0</span>
+      </div>
+      <div class="flex flex-col items-center leading-tight">
+        <div id="sbClock" class="text-amber-300 tracking-widest text-xs sm:text-sm">Q1 • 3:00</div>
+        <div id="sbDown" class="text-slate-200 text-[11px] sm:text-xs">1ST & 10 • OWN 25</div>
+      </div>
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span id="sbAwayScore" class="text-lg sm:text-2xl text-white">0</span>
+        <span id="sbAwayName" class="tracking-wider">SRS</span>
+        <div id="sbAwayBadge" class="w-3 h-6 rounded-sm bg-[#D9531E]"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN MENU OVERLAY -->
+  <div id="mainMenu" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="glass-panel rounded-2xl w-full max-w-3xl p-6 sm:p-8 flex flex-col gap-6 border-white/20">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-white/10 pb-4">
+        <div>
+          <div class="text-xs font-sport font-bold tracking-[0.25em] text-lime-400">APEX GRIDIRON LEAGUE</div>
+          <h1 class="font-sport font-bold italic text-4xl sm:text-6xl tracking-tight text-white">APEX <span class="text-teal-400">GRIDIRON</span></h1>
+        </div>
+        <div class="flex items-center gap-2 bg-slate-900/90 border border-amber-400/40 px-4 py-2 rounded-xl">
+          <span class="text-amber-400 text-lg">🪙</span>
+          <div>
+            <div class="text-[10px] text-slate-400 font-bold tracking-wider">COINS</div>
+            <div id="menuCoins" class="font-sport font-bold text-lg text-amber-300 leading-none">1500</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TEAM MATCHUP SELECTOR -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div class="bg-slate-900/70 p-3 rounded-xl border border-white/10">
+          <label class="text-slate-400 font-bold tracking-wider block mb-1.5">YOUR TEAM</label>
+          <select id="homeTeamSelect" onchange="Game.setTeams()" class="w-full bg-slate-800 text-white font-sport font-bold p-2 rounded-lg border border-white/15 focus:outline-none">
+            <option value="Knights">Metro Knights (Teal/Silver)</option>
+            <option value="Stampede">Sierra Stampede (Orange/Charcoal)</option>
+            <option value="Vipers">Harbor Vipers (Navy/Volt)</option>
+            <option value="Monarchs">Bayou Monarchs (Crimson/Gold)</option>
+          </select>
+        </div>
+        <div class="bg-slate-900/70 p-3 rounded-xl border border-white/10">
+          <label class="text-slate-400 font-bold tracking-wider block mb-1.5">OPPONENT</label>
+          <select id="awayTeamSelect" onchange="Game.setTeams()" class="w-full bg-slate-800 text-white font-sport font-bold p-2 rounded-lg border border-white/15 focus:outline-none">
+            <option value="Stampede" selected>Sierra Stampede (Orange/Charcoal)</option>
+            <option value="Knights">Metro Knights (Teal/Silver)</option>
+            <option value="Vipers">Harbor Vipers (Navy/Volt)</option>
+            <option value="Monarchs">Bayou Monarchs (Crimson/Gold)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- MENU BUTTONS -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button onclick="Game.startMode('KICKOFF')" class="btn-arcade bg-gradient-to-r from-teal-600 to-emerald-600 text-white font-sport font-bold text-lg py-3.5 px-5 rounded-xl border border-white/20 shadow-lg flex items-center justify-between">
+          <span>🏈 KICKOFF</span><span class="text-xs opacity-80">VS AI</span>
+        </button>
+        <button onclick="Game.startMode('PRACTICE')" class="btn-arcade bg-gradient-to-r from-slate-700 to-slate-600 text-white font-sport font-bold text-lg py-3.5 px-5 rounded-xl border border-white/20 shadow-lg flex items-center justify-between">
+          <span>🎯 PRACTICE MODE</span><span class="text-xs opacity-80">OPEN FIELD</span>
+        </button>
+        <button onclick="UI.openModal('h2hModal')" class="btn-arcade bg-gradient-to-r from-indigo-700 to-blue-700 text-white font-sport font-bold text-base py-3 px-5 rounded-xl border border-white/20 flex items-center justify-between">
+          <span>🌐 H2H MATCHMAKING</span><span class="text-xs opacity-80">ONLINE LOBBY</span>
+        </button>
+        <button onclick="UI.openModal('myPlayerModal')" class="btn-arcade bg-gradient-to-r from-orange-700 to-amber-700 text-white font-sport font-bold text-base py-3 px-5 rounded-xl border border-white/20 flex items-center justify-between">
+          <span>⭐ MY PLAYER</span><span class="text-xs opacity-80">GEAR & BIO</span>
+        </button>
+        <button onclick="UI.openModal('packsModal')" class="sm:col-span-2 btn-arcade bg-gradient-to-r from-purple-800 via-fuchsia-800 to-indigo-800 text-white font-sport font-bold text-lg py-3.5 px-5 rounded-xl border border-amber-400/50 shadow-lg flex items-center justify-between">
+          <span>🃏 ULTIMATE CARD PACKS</span><span class="text-xs text-amber-300">BRONZE • SILVER • GOLD • ELITE</span>
+        </button>
+      </div>
+      <div class="text-center text-[11px] text-slate-400">
+        Controls: <b>WASD / Arrows</b> Move • <b>Space</b> Snap / Hold to Throw / Kick • <b>Q/E</b> Juke • <b>C</b> Spin • <b>V</b> Stiff-Arm
+      </div>
+    </div>
+  </div>
+
+  <!-- H2H MATCHMAKING MODAL -->
+  <div id="h2hModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="glass-panel rounded-2xl w-full max-w-md p-6 flex flex-col gap-4">
+      <div class="flex justify-between items-center border-b border-white/10 pb-3">
+        <h2 class="font-sport font-bold text-2xl text-white">H2H MATCHMAKING</h2>
+        <button onclick="UI.closeModals()" class="text-slate-400 hover:text-white text-xl font-bold">&times;</button>
+      </div>
+      <div id="h2hStatus" class="bg-slate-900/90 border border-white/10 rounded-xl p-5 text-center flex flex-col items-center gap-3">
+        <div class="text-4xl">🌐</div>
+        <div class="font-sport font-bold text-lg text-slate-200">RANKED APEX QUEUE</div>
+        <div class="text-xs text-slate-400">Skill Rating: <span class="text-lime-400 font-bold">1,240 ELO</span> • Region: NA-East</div>
+      </div>
+      <div class="flex gap-2">
+        <button id="h2hFindBtn" onclick="Matchmaking.startQueue()" class="flex-1 btn-arcade bg-indigo-600 hover:bg-indigo-500 text-white font-sport font-bold py-3 rounded-xl">FIND MATCH</button>
+        <button onclick="UI.closeModals()" class="btn-arcade bg-slate-700 text-white font-sport font-bold px-4 py-3 rounded-xl">CLOSE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MY PLAYER / SUPERSTAR MODAL -->
+  <div id="myPlayerModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="glass-panel rounded-2xl w-full max-w-lg p-6 flex flex-col gap-4">
+      <div class="flex justify-between items-center border-b border-white/10 pb-3">
+        <h2 class="font-sport font-bold text-2xl text-white">MY PLAYER CREATOR</h2>
+        <button onclick="UI.closeModals()" class="text-slate-400 hover:text-white text-xl font-bold">&times;</button>
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div>
+          <label class="text-slate-400 font-bold block mb-1">PLAYER NAME</label>
+          <input id="mpName" type="text" maxlength="16" class="w-full bg-slate-800 text-white font-bold p-2 rounded-lg border border-white/15" />
+        </div>
+        <div>
+          <label class="text-slate-400 font-bold block mb-1">POSITION</label>
+          <select id="mpPos" class="w-full bg-slate-800 text-white font-bold p-2 rounded-lg border border-white/15">
+            <option value="QB">QB (Quarterback)</option>
+            <option value="WR">WR (Wide Receiver)</option>
+            <option value="RB">RB (Running Back)</option>
+            <option value="LB">LB (Linebacker)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-slate-400 font-bold block mb-1">JERSEY NUMBER</label>
+          <input id="mpNum" type="number" min="0" max="99" class="w-full bg-slate-800 text-white font-bold p-2 rounded-lg border border-white/15" />
+        </div>
+        <div>
+          <label class="text-slate-400 font-bold block mb-1">HELMET COLOR</label>
+          <input id="mpHelmet" type="color" class="w-full h-9 bg-slate-800 p-1 rounded-lg border border-white/15 cursor-pointer" />
+        </div>
+        <div>
+          <label class="text-slate-400 font-bold block mb-1">VISOR TINT</label>
+          <select id="mpVisor" class="w-full bg-slate-800 text-white font-bold p-2 rounded-lg border border-white/15">
+            <option value="Clear">Clear</option>
+            <option value="Smoke">Smoke Dark</option>
+            <option value="Chrome">Chrome Mirror</option>
+            <option value="Gold">Gold Iridescent</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-slate-400 font-bold block mb-1">GLOVES COLOR</label>
+          <input id="mpGloves" type="color" class="w-full h-9 bg-slate-800 p-1 rounded-lg border border-white/15 cursor-pointer" />
+        </div>
+      </div>
+      <div class="flex gap-2 mt-2">
+        <button onclick="Profile.saveMyPlayer()" class="flex-1 btn-arcade bg-emerald-600 hover:bg-emerald-500 text-white font-sport font-bold py-3 rounded-xl">SAVE SUPERSTAR</button>
+        <button onclick="UI.closeModals()" class="btn-arcade bg-slate-700 text-white font-sport font-bold px-4 py-3 rounded-xl">CLOSE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ULTIMATE TEAM CARD PACKS MODAL -->
+  <div id="packsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm">
+    <div class="glass-panel rounded-2xl w-full max-w-2xl p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-white/10 pb-3">
+        <div>
+          <h2 class="font-sport font-bold text-2xl text-white">APEX CARD PACKS</h2>
+          <div class="text-xs text-amber-300 font-bold">Balance: 🪙 <span id="packCoins">1500</span></div>
+        </div>
+        <button onclick="UI.closeModals()" class="text-slate-400 hover:text-white text-xl font-bold">&times;</button>
+      </div>
+
+      <div class="flex flex-wrap gap-3">
+        <button onclick="Packs.openPack(300, 3)" class="flex-1 min-w-[160px] btn-arcade bg-gradient-to-r from-amber-700 to-yellow-600 text-white font-sport font-bold py-3 px-4 rounded-xl border border-amber-300/40">
+          PRO PACK (3 Cards)<br><span class="text-xs text-amber-200">🪙 300 COINS</span>
+        </button>
+        <button onclick="Packs.openPack(600, 5)" class="flex-1 min-w-[160px] btn-arcade bg-gradient-to-r from-sky-700 to-indigo-700 text-white font-sport font-bold py-3 px-4 rounded-xl border border-sky-300/40">
+          ELITE BUNDLE (5 Cards)<br><span class="text-xs text-sky-200">🪙 600 COINS</span>
+        </button>
+      </div>
+
+      <div>
+        <div class="text-xs font-bold tracking-wider text-slate-400 mb-2">RECENTLY PULLED</div>
+        <div id="pulledCards" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div class="col-span-full text-center text-xs text-slate-500 py-4 bg-slate-900/50 rounded-xl border border-dashed border-white/10">Open a pack to reveal cards!</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="text-xs font-bold tracking-wider text-slate-400 mb-2">MY ROSTER (<span id="rosterCount">0</span>)</div>
+        <div id="rosterGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. CONFIGURATION & FICTIONAL BRANDING
+       ========================================================================= */
+    const TEAMS = {
+      Knights:  { name: "Metro Knights",   abbr: "MTK", primary: "#005A5B", secondary: "#D1D5DB" },
+      Stampede: { name: "Sierra Stampede", abbr: "SRS", primary: "#D9531E", secondary: "#1F2937" },
+      Vipers:   { name: "Harbor Vipers",   abbr: "HBV", primary: "#0F172A", secondary: "#84CC16" },
+      Monarchs: { name: "Bayou Monarchs",  abbr: "BYM", primary: "#991B1B", secondary: "#CA8A04" }
+    };
+
+    const CARD_POOL = [
+      { id: "c1", name: "Marcus Vance",   pos: "QB", ovr: 92, rarity: "Elite",  spd: 84, cth: 58 },
+      { id: "c2", name: "Devon Brooks",   pos: "WR", ovr: 90, rarity: "Elite",  spd: 96, cth: 92 },
+      { id: "c3", name: "Trey Holloway",  pos: "RB", ovr: 86, rarity: "Gold",   spd: 91, cth: 75 },
+      { id: "c4", name: "Caleb Reyes",    pos: "CB", ovr: 84, rarity: "Gold",   spd: 93, cth: 79 },
+      { id: "c5", name: "Jalen Ortiz",    pos: "TE", ovr: 79, rarity: "Silver", spd: 81, cth: 84 },
+      { id: "c6", name: "Darius Boone",   pos: "LB", ovr: 77, rarity: "Silver", spd: 80, cth: 62 },
+      { id: "c7", name: "Liam Mercer",    pos: "LB", ovr: 72, rarity: "Bronze", spd: 76, cth: 55 },
+      { id: "c8", name: "Owen Parker",    pos: "WR", ovr: 71, rarity: "Bronze", spd: 82, cth: 70 }
+    ];
+
+    const YARD = 18;
+    const FIELD_W = 53.3 * YARD;
+    const FIELD_L = 120 * YARD;
+
+    /* =========================================================================
+       2. PROCEDURAL WEB AUDIO API SOUND ENGINE
+       ========================================================================= */
+    const AudioFX = {
+      ctx: null,
+      muted: false,
+      init() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+      },
+      toggleMute() {
+        this.muted = !this.muted;
+        document.getElementById("muteBtn").textContent = this.muted ? "🔇 MUTE" : "🔊 SFX";
+      },
+      whistle(duration = 0.35) {
+        if (this.muted) return; this.init(); if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const mod = this.ctx.createOscillator();
+        const modGain = this.ctx.createGain();
+        const gain = this.ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(2850, now);
+        mod.frequency.setValueAtTime(34, now);
+        modGain.gain.setValueAtTime(95, now);
+        mod.connect(modGain); modGain.connect(osc.frequency);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain); gain.connect(this.ctx.destination);
+        osc.start(now); mod.start(now);
+        osc.stop(now + duration); mod.stop(now + duration);
+      },
+      thud(freq = 110, vol = 0.3, dur = 0.16) {
+        if (this.muted) return; this.init(); if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(38, now + dur);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain); gain.connect(this.ctx.destination);
+        osc.start(now); osc.stop(now + dur);
+      },
+      crowd(type = "cheer") {
+        if (this.muted) return; this.init(); if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const dur = type === "cheer" ? 1.8 : 0.85;
+        const bufferSize = this.ctx.sampleRate * dur;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(type === "cheer" ? 900 : type === "gasp" ? 1500 : 380, now);
+        if (type === "groan") filter.frequency.linearRampToValueAtTime(220, now + dur);
+        filter.Q.setValueAtTime(1.1, now);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(type === "cheer" ? 0.22 : 0.14, now + 0.15);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        noise.connect(filter); filter.connect(gain); gain.connect(this.ctx.destination);
+        noise.start(now);
+      }
+    };
+
+    /* =========================================================================
+       3. DATA PERSISTENCE (MY PLAYER & CARD PACKS)
+       ========================================================================= */
+    const STORAGE_KEY = "apex_gridiron_save_v1";
+    const Profile = {
+      data: {
+        coins: 1500,
+        superstar: { name: "A. Vance", pos: "QB", num: 10, helmet: "#005A5B", visor: "Smoke", gloves: "#84CC16" },
+        cards: []
+      },
+      load() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) this.data = Object.assign(this.data, JSON.parse(raw));
+        } catch (e) {}
+        this.syncUI();
+      },
+      save() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data)); } catch (e) {}
+        this.syncUI();
+      },
+      syncUI() {
+        document.getElementById("menuCoins").textContent = this.data.coins;
+        document.getElementById("packCoins").textContent = this.data.coins;
+        document.getElementById("mpName").value = this.data.superstar.name;
+        document.getElementById("mpPos").value = this.data.superstar.pos;
+        document.getElementById("mpNum").value = this.data.superstar.num;
+        document.getElementById("mpHelmet").value = this.data.superstar.helmet;
+        document.getElementById("mpVisor").value = this.data.superstar.visor;
+        document.getElementById("mpGloves").value = this.data.superstar.gloves;
+        Packs.renderRoster();
+      },
+      saveMyPlayer() {
+        this.data.superstar = {
+          name: document.getElementById("mpName").value.trim() || "Rookie",
+          pos: document.getElementById("mpPos").value,
+          num: Math.max(0, Math.min(99, parseInt(document.getElementById("mpNum").value) || 10)),
+          helmet: document.getElementById("mpHelmet").value,
+          visor: document.getElementById("mpVisor").value,
+          gloves: document.getElementById("mpGloves").value
+        };
+        this.save();
+        UI.showBanner("SUPERSTAR SAVED!", "#10b981");
+        UI.closeModals();
+      }
+    };
+
+    const Packs = {
+      openPack(cost, count) {
+        if (Profile.data.coins < cost) {
+          UI.showBanner("NOT ENOUGH COINS", "#ef4444");
+          return;
+        }
+        Profile.data.coins -= cost;
+        const pulled = [];
+        for (let i = 0; i < count; i++) {
+          const r = Math.random() * 100;
+          const rarity = r < 10 ? "Elite" : r < 34 ? "Gold" : r < 68 ? "Silver" : "Bronze";
+          const candidates = CARD_POOL.filter(c => c.rarity === rarity);
+          const card = candidates[Math.floor(Math.random() * candidates.length)];
+          pulled.push(card);
+          Profile.data.cards.push(card);
+        }
+        Profile.save();
+        AudioFX.crowd("cheer");
+        const container = document.getElementById("pulledCards");
+        container.innerHTML = pulled.map(c => `
+          <div class="rounded-xl p-3 border-2 card-rarity-${c.rarity} flex flex-col items-center text-center shadow-lg">
+            <span class="text-[10px] font-sport font-bold tracking-widest uppercase opacity-80">${c.rarity}</span>
+            <span class="font-sport font-bold text-2xl text-white leading-tight">${c.ovr}</span>
+            <span class="text-xs font-bold text-white">${c.name}</span>
+            <span class="text-[10px] text-slate-300 mt-1">${c.pos} • SPD ${c.spd} • CTH ${c.cth}</span>
+          </div>
+        `).join("");
+      },
+      renderRoster() {
+        document.getElementById("rosterCount").textContent = Profile.data.cards.length;
+        const grid = document.getElementById("rosterGrid");
+        grid.innerHTML = Profile.data.cards.slice(-12).reverse().map(c => `
+          <div class="rounded-lg p-2 border card-rarity-${c.rarity} text-center">
+            <div class="font-sport font-bold text-sm text-white">${c.ovr} ${c.pos}</div>
+            <div class="text-[10px] text-slate-200 truncate">${c.name}</div>
+          </div>
+        `).join("");
+      }
+    };
+
+    const Matchmaking = {
+      timer: null,
+      startQueue() {
+        const box = document.getElementById("h2hStatus");
+        const btn = document.getElementById("h2hFindBtn");
+        btn.disabled = true;
+        btn.textContent = "SEARCHING...";
+        box.innerHTML = `<div class="w-10 h-10 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+          <div class="font-sport font-bold text-indigo-300">SEARCHING FOR OPPONENT...</div>
+          <div class="text-xs text-slate-400">Ping: 24ms • NA-East</div>`;
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => {
+          AudioFX.whistle(0.25);
+          box.innerHTML = `<div class="text-3xl">⚡</div>
+            <div class="font-sport font-bold text-lime-400 text-lg">MATCH FOUND!</div>
+            <div class="text-xs text-slate-200">vs. <b>Coach_Krypton</b> (1,265 ELO)</div>`;
+          btn.disabled = false;
+          btn.textContent = "PLAY MATCH";
+          btn.onclick = () => {
+            UI.closeModals();
+            Game.startMode("KICKOFF");
+            btn.onclick = () => Matchmaking.startQueue();
+          };
+        }, 1800);
+      }
+    };
+
+    /* =========================================================================
+       4. UI CONTROLLER
+       ========================================================================= */
+    const UI = {
+      openMenu() {
+        document.getElementById("mainMenu").classList.remove("hidden");
+        document.getElementById("gameHUD").classList.add("hidden");
+        document.getElementById("topControls").classList.add("hidden");
+        document.getElementById("throwMeterWrap").classList.add("hidden");
+        Game.mode = "MENU";
+      },
+      openModal(id) {
+        this.closeModals();
+        document.getElementById(id).classList.remove("hidden");
+      },
+      closeModals() {
+        ["h2hModal", "myPlayerModal", "packsModal"].forEach(id => document.getElementById(id).classList.add("hidden"));
+      },
+      showBanner(text, color = "#84cc16") {
+        const wrap = document.getElementById("eventBanner");
+        const el = document.getElementById("eventBannerText");
+        el.textContent = text;
+        el.style.borderColor = color;
+        el.style.color = color;
+        wrap.classList.remove("hidden");
+        el.classList.remove("banner-anim");
+        void el.offsetWidth;
+        el.classList.add("banner-anim");
+        setTimeout(() => wrap.classList.add("hidden"), 2300);
+      }
+    };
+
+    /* =========================================================================
+       5. GAME ENGINE & SIMULATION
+       ========================================================================= */
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const Game = {
+      mode: "MENU",
+      phase: "PRESNAP",
+      homeKey: "Knights",
+      awayKey: "Stampede",
+      selectedPlay: "Slants",
+      homeScore: 0,
+      awayScore: 0,
+      quarter: 1,
+      clock: 180,
+      down: 1,
+      toGo: 10,
+      losYard: 25,
+      stamina: 100,
+      cooldowns: { Juke: 0, Spin: 0, StiffArm: 0 },
+      keys: {},
+
+      chargingThrow: false,
+      throwPower: 0,
+      throwDir: 1,
+
+      camX: 0,
+      camY: 25 * YARD,
+      camHoldTimer: 0,
+
+      offense: [],
+      defense: [],
+      ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, owner: null, inAir: false, target: null },
+      crowdSeeds: [],
+
+      replayBuffer: [],
+      replayIndex: 0,
+      maxReplayFrames: 240,
+
+      init() {
+        this.resize();
+        window.addEventListener("resize", () => this.resize());
+        window.addEventListener("keydown", e => this.onKeyDown(e));
+        window.addEventListener("keyup", e => this.onKeyUp(e));
+        for (let i = 0; i < 420; i++) {
+          this.crowdSeeds.push({
+            side: Math.random() < 0.5 ? -1 : 1,
+            row: Math.floor(Math.random() * 4),
+            y: -10 * YARD + Math.random() * (FIELD_L),
+            phase: Math.random() * Math.PI * 2,
+            isHome: Math.random() < 0.65
+          });
+        }
+        Profile.load();
+        this.setTeams();
+        this.resetPlay();
+        this.loop();
+      },
+
+      resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = window.innerWidth * dpr;
+        canvas.height = window.innerHeight * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      },
+
+      setTeams() {
+        this.homeKey = document.getElementById("homeTeamSelect").value;
+        this.awayKey = document.getElementById("awayTeamSelect").value;
+        const h = TEAMS[this.homeKey], a = TEAMS[this.awayKey];
+        document.getElementById("sbHomeName").textContent = h.abbr;
+        document.getElementById("sbAwayName").textContent = a.abbr;
+        document.getElementById("sbHomeBadge").style.backgroundColor = h.primary;
+        document.getElementById("sbAwayBadge").style.backgroundColor = a.primary;
+      },
+
+      startMode(m) {
+        AudioFX.init();
+        this.mode = m;
+        this.homeScore = 0; this.awayScore = 0; this.quarter = 1; this.clock = 180;
+        this.down = 1; this.toGo = 10; this.losYard = 25;
+        document.getElementById("mainMenu").classList.add("hidden");
+        document.getElementById("gameHUD").classList.remove("hidden");
+        document.getElementById("topControls").classList.remove("hidden");
+        document.getElementById("throwMeterWrap").classList.remove("hidden");
+        this.resetPlay();
+        AudioFX.whistle(0.25);
+        UI.showBanner(m === "PRACTICE" ? "PRACTICE MODE" : "KICKOFF!", "#38bdf8");
+      },
+
+      selectPlay(playId) {
+        this.selectedPlay = playId;
+        document.querySelectorAll(".play-btn").forEach(btn => {
+          const active = btn.dataset.play === playId;
+          btn.classList.toggle("border-lime-400/80", active);
+          btn.classList.toggle("text-lime-300", active);
+        });
+        if (this.phase === "PRESNAP") this.resetPlay();
+      },
+
+      resetPlay() {
+        this.phase = "PRESNAP";
+        this.chargingThrow = false;
+        this.throwPower = 0;
+        this.stamina = 100;
+        this.ball.inAir = false;
+        this.ball.z = 0;
+        this.ball.vz = 0;
+
+        const losY = this.losYard * YARD;
+        const sup = Profile.data.superstar;
+        const play = this.selectedPlay;
+
+        this.offense = [
+          { role: "QB", num: sup.num, x: 0, y: losY - 4.5 * YARD, vx: 0, vy: 0, route: [], isPlayer: true, helmet: sup.helmet, visor: sup.visor },
+          { role: "RB", num: 28, x: -2.2 * YARD, y: losY - 5 * YARD, vx: 0, vy: 0, route: play === "InsideZone" ? [{ x: 1*YARD, y: losY+3*YARD }, { x: 0, y: losY+28*YARD }] : [] },
+          { role: "WR1", num: 84, x: -16 * YARD, y: losY - 0.5 * YARD, vx: 0, vy: 0, route: play === "FourVerts" ? [{ x: -16*YARD, y: losY+45*YARD }] : [{ x: -16*YARD, y: losY+4*YARD }, { x: -4*YARD, y: losY+14*YARD }] },
+          { role: "WR2", num: 11, x: 16 * YARD, y: losY - 0.5 * YARD, vx: 0, vy: 0, route: play === "FourVerts" ? [{ x: 16*YARD, y: losY+45*YARD }] : [{ x: 16*YARD, y: losY+4*YARD }, { x: 3*YARD, y: losY+16*YARD }] },
+          { role: "TE", num: 88, x: 7.5 * YARD, y: losY - 0.5 * YARD, vx: 0, vy: 0, route: play === "FourVerts" ? [{ x: 7.5*YARD, y: losY+36*YARD }] : [{ x: 7.5*YARD, y: losY+6*YARD }, { x: 12*YARD, y: losY+14*YARD }] },
+          { role: "OL", num: 72, x: -3.5 * YARD, y: losY - 0.5 * YARD, vx: 0, vy: 0, route: [] },
+          { role: "OL", num: 60, x: 0, y: losY - 0.5 * YARD, vx: 0, vy: 0, route: [] },
+          { role: "OL", num: 74, x: 3.5 * YARD, y: losY - 0.5 * YARD, vx: 0, vy: 0, route: [] }
+        ];
+        this.offense.forEach(p => { p.routeIdx = 0; p.speed = p.role === "OL" ? 1.8 : 4.2; });
+
+        this.defense = [
+          { role: "DL", num: 96, x: -3 * YARD, y: losY + 1.8 * YARD, speed: 2.8 },
+          { role: "DL", num: 91, x: 3 * YARD, y: losY + 1.8 * YARD, speed: 2.8 },
+          { role: "LB", num: 54, x: 0, y: losY + 5.5 * YARD, speed: 3.5 },
+          { role: "CB", num: 21, x: -16 * YARD, y: losY + 5 * YARD, speed: 3.85 },
+          { role: "CB", num: 24, x: 16 * YARD, y: losY + 5 * YARD, speed: 3.85 },
+          { role: "S",  num: 33, x: 0, y: losY + 16 * YARD, speed: 3.9 }
+        ];
+
+        this.ball.owner = this.offense[0];
+        this.camX = 0;
+        this.camY = losY + 6 * YARD;
+        this.updateHUD();
+      },
+
+      snapOrKick() {
+        if (this.phase !== "PRESNAP") return;
+        AudioFX.thud(95, 0.25, 0.12);
+        if (this.selectedPlay === "FieldGoal") {
+          const dist = 100 - this.losYard + 17;
+          const good = dist <= 58 && Math.random() < 0.85;
+          this.phase = "DEAD";
+          if (good) {
+            this.homeScore += 3;
+            Profile.data.coins += 100;
+            Profile.save();
+            AudioFX.whistle(0.4);
+            AudioFX.crowd("cheer");
+            UI.showBanner(`FIELD GOAL GOOD! (${dist} YDS)`, "#eab308");
+            this.losYard = 25; this.down = 1; this.toGo = 10;
+          } else {
+            AudioFX.whistle(0.35);
+            AudioFX.crowd("groan");
+            UI.showBanner("NO GOOD!", "#ef4444");
+            this.down = 1; this.toGo = 10;
+          }
+          setTimeout(() => this.resetPlay(), 2100);
+          return;
+        }
+        this.phase = "LIVE";
+        if (this.selectedPlay === "InsideZone") {
+          this.ball.owner = this.offense[1];
+        }
+        document.getElementById("playbookBar").classList.add("opacity-40");
+        document.getElementById("skillBar").classList.remove("hidden");
+      },
+
+      triggerSkill(name) {
+        if (this.phase !== "LIVE" || !this.ball.owner) return;
+        const now = performance.now();
+        const key = name.startsWith("Juke") ? "Juke" : name;
+        const cfg = { Juke: { cost: 20, cd: 1400 }, Spin: { cost: 28, cd: 2000 }, StiffArm: { cost: 32, cd: 2600 } }[key];
+        if (!cfg || this.stamina < cfg.cost || now < this.cooldowns[key]) return;
+        this.stamina -= cfg.cost;
+        this.cooldowns[key] = now + cfg.cd;
+        const p = this.ball.owner;
+        if (name === "JukeLeft") p.x -= 2.4 * YARD;
+        if (name === "JukeRight") p.x += 2.4 * YARD;
+        if (name === "Spin") { p.y += 2.2 * YARD; p.spinTimer = 0.35; }
+        if (name === "StiffArm") {
+          AudioFX.thud(150, 0.35, 0.14);
+          this.defense.forEach(d => {
+            const dist = Math.hypot(d.x - p.x, d.y - p.y);
+            if (dist < 4.5 * YARD) { d.y -= 3.5 * YARD; d.x += (d.x > p.x ? 1.5 : -1.5) * YARD; }
+          });
+        }
+      },
+
+      throwToBestReceiver() {
+        if (this.phase !== "LIVE" || !this.ball.owner || this.ball.owner.role !== "QB") return;
+        const receivers = this.offense.filter(p => p.role === "WR1" || p.role === "WR2" || p.role === "TE");
+        let target = receivers[0];
+        let bestDist = -1;
+        receivers.forEach(r => {
+          const nearestDef = Math.min(...this.defense.map(d => Math.hypot(d.x - r.x, d.y - r.y)));
+          if (nearestDef > bestDist) { bestDist = nearestDef; target = r; }
+        });
+        const pwr = Math.max(0.35, this.throwPower);
+        const speed = 11 + pwr * 7;
+        const tx = target.x;
+        const ty = target.y + (pwr > 0.85 ? 2.5 * YARD : 4.5 * YARD);
+        const dx = tx - this.ball.x, dy = ty - this.ball.y;
+        const d = Math.hypot(dx, dy) || 1;
+        this.ball.owner = null;
+        this.ball.inAir = true;
+        this.ball.target = target;
+        this.ball.vx = (dx / d) * speed;
+        this.ball.vy = (dy / d) * speed;
+        this.ball.vz = 0.85 * (d / speed);
+        this.phase = "BALL_AIR";
+        AudioFX.thud(180, 0.15, 0.08);
+      },
+
+      endPlay(reason) {
+        if (this.phase === "DEAD" || this.phase === "REPLAY") return;
+        this.phase = "DEAD";
+        document.getElementById("playbookBar").classList.remove("opacity-40");
+        document.getElementById("skillBar").classList.add("hidden");
+        AudioFX.whistle(0.38);
+
+        if (reason === "TOUCHDOWN") {
+          this.homeScore += 6;
+          Profile.data.coins += 250;
+          Profile.save();
+          AudioFX.crowd("cheer");
+          UI.showBanner("TOUCHDOWN! +6", "#84cc16");
+          this.losYard = 25; this.down = 1; this.toGo = 10;
+          setTimeout(() => this.triggerManualReplay(), 1500);
+        } else if (reason === "TURNOVER") {
+          this.camHoldTimer = 1.6;
+          AudioFX.crowd("gasp");
+          UI.showBanner("TURNOVER!", "#ef4444");
+          this.losYard = 25; this.down = 1; this.toGo = 10;
+          setTimeout(() => this.triggerManualReplay(), 1500);
+        } else if (reason === "INCOMPLETE") {
+          this.camHoldTimer = 1.2;
+          AudioFX.crowd("groan");
+          UI.showBanner("INCOMPLETE PASS", "#f59e0b");
+          this.down++;
+          if (this.down > 4) { this.down = 1; this.toGo = 10; this.losYard = 25; }
+          setTimeout(() => this.resetPlay(), 1700);
+        } else if (reason === "TACKLED") {
+          const newYard = Math.max(5, Math.min(99, Math.round(this.ball.y / YARD)));
+          const gained = newYard - this.losYard;
+          this.losYard = newYard;
+          this.toGo -= gained;
+          if (this.toGo <= 0) {
+            this.down = 1; this.toGo = 10;
+            UI.showBanner(`FIRST DOWN! (+${gained} YDS)`, "#38bdf8");
+          } else {
+            this.down++;
+            UI.showBanner(gained >= 0 ? `GAIN OF ${gained} YDS` : `LOSS OF ${Math.abs(gained)} YDS`, "#e2e8f0");
+            if (this.down > 4) { this.down = 1; this.toGo = 10; this.losYard = 25; }
+          }
+          AudioFX.thud(75, 0.35, 0.18);
+          setTimeout(() => this.resetPlay(), 1600);
+        }
+        this.updateHUD();
+      },
+
+      triggerManualReplay() {
+        if (this.replayBuffer.length < 30) return;
+        this.phase = "REPLAY";
+        this.replayIndex = 0;
+        document.getElementById("replayBadge").classList.remove("hidden");
+      },
+
+      onKeyDown(e) {
+        const k = e.key.toLowerCase();
+        this.keys[k] = true;
+        if (this.mode === "MENU") return;
+        if (k === "1") this.selectPlay("Slants");
+        if (k === "2") this.selectPlay("FourVerts");
+        if (k === "3") this.selectPlay("InsideZone");
+        if (k === "4") this.selectPlay("FieldGoal");
+        if (k === "q") this.triggerSkill("JukeLeft");
+        if (k === "e") this.triggerSkill("JukeRight");
+        if (k === "c") this.triggerSkill("Spin");
+        if (k === "v") this.triggerSkill("StiffArm");
+        if (e.code === "Space") {
+          e.preventDefault();
+          if (this.phase === "PRESNAP") this.snapOrKick();
+          else if (this.phase === "LIVE" && this.ball.owner && this.ball.owner.role === "QB") {
+            this.chargingThrow = true;
+          }
+        }
+      },
+
+      onKeyUp(e) {
+        const k = e.key.toLowerCase();
+        this.keys[k] = false;
+        if (e.code === "Space" && this.chargingThrow) {
+          this.chargingThrow = false;
+          this.throwToBestReceiver();
+        }
+      },
+
+      updateHUD() {
+        const m = Math.floor(this.clock / 60), s = Math.floor(this.clock % 60);
+        document.getElementById("sbHomeScore").textContent = this.homeScore;
+        document.getElementById("sbAwayScore").textContent = this.awayScore;
+        document.getElementById("sbClock").textContent = `Q${this.quarter} • ${m}:${s < 10 ? "0" : ""}${s}`;
+        const suffix = ["", "ST", "ND", "RD", "TH"][this.down] || "TH";
+        const side = this.losYard <= 50 ? `OWN ${this.losYard}` : `OPP ${100 - this.losYard}`;
+        document.getElementById("sbDown").textContent = `${this.down}${suffix} & ${this.toGo} • ${side}`;
+        document.getElementById("staminaVal").textContent = Math.round(this.stamina);
+        document.getElementById("staminaFill").style.width = `${this.stamina}%`;
+        document.getElementById("throwMeterFill").style.height = `${Math.round(this.throwPower * 100)}%`;
+      },
+
+      step() {
+        if (this.mode === "MENU") return;
+
+        if (this.phase === "REPLAY") {
+          this.replayIndex++;
+          if (this.replayIndex >= this.replayBuffer.length) {
+            document.getElementById("replayBadge").classList.add("hidden");
+            this.resetPlay();
+          }
+          return;
+        }
+
+        if (this.chargingThrow) {
+          this.throwPower += 0.025 * this.throwDir;
+          if (this.throwPower >= 1) { this.throwPower = 1; this.throwDir = -1; }
+          if (this.throwPower <= 0.1) { this.throwPower = 0.1; this.throwDir = 1; }
+        }
+
+        this.stamina = Math.min(100, this.stamina + 0.25);
+
+        if (this.phase === "LIVE") {
+          if (this.mode === "KICKOFF" && this.clock > 0) this.clock -= 1 / 60;
+
+          const carrier = this.ball.owner;
+          if (carrier) {
+            let mx = 0, my = 0;
+            if (this.keys["a"] || this.keys["arrowleft"]) mx -= 1;
+            if (this.keys["d"] || this.keys["arrowright"]) mx += 1;
+            if (this.keys["w"] || this.keys["arrowup"]) my += 1;
+            if (this.keys["s"] || this.keys["arrowdown"]) my -= 1;
+            if (mx || my) {
+              const len = Math.hypot(mx, my);
+              carrier.x += (mx / len) * carrier.speed;
+              carrier.y += (my / len) * carrier.speed;
+            }
+            carrier.x = Math.max(-FIELD_W / 2 + 18, Math.min(FIELD_W / 2 - 18, carrier.x));
+            this.ball.x = carrier.x; this.ball.y = carrier.y;
+
+            if (carrier.y >= 100 * YARD) this.endPlay("TOUCHDOWN");
+          }
+
+          this.offense.forEach(p => {
+            if (p === this.ball.owner || !p.route || p.routeIdx >= p.route.length) return;
+            const wp = p.route[p.routeIdx];
+            const dx = wp.x - p.x, dy = wp.y - p.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 6) p.routeIdx++;
+            else { p.x += (dx / dist) * p.speed; p.y += (dy / dist) * p.speed; }
+          });
+
+          this.defense.forEach(d => {
+            const target = this.ball.owner || this.offense[0];
+            const dx = target.x - d.x, dy = target.y - d.y;
+            const dist = Math.hypot(dx, dy) || 1;
+            d.x += (dx / dist) * (d.speed * 0.78);
+            d.y += (dy / dist) * (d.speed * 0.78);
+            if (this.ball.owner && dist < 21) {
+              this.endPlay("TACKLED");
+            }
+          });
+        } else if (this.phase === "BALL_AIR") {
+          this.ball.x += this.ball.vx;
+          this.ball.y += this.ball.vy;
+          this.ball.z += this.ball.vz;
+          this.ball.vz -= 0.045;
+
+          for (const p of this.offense) {
+            if (p.role === "QB" || p.role === "OL") continue;
+            if (Math.hypot(p.x - this.ball.x, p.y - this.ball.y) < 34 && this.ball.z < 14) {
+              this.ball.owner = p;
+              this.ball.inAir = false;
+              this.phase = "LIVE";
+              AudioFX.thud(210, 0.2, 0.08);
+              return;
+            }
+          }
+          for (const d of this.defense) {
+            if (Math.hypot(d.x - this.ball.x, d.y - this.ball.y) < 20 && this.ball.z < 10) {
+              this.endPlay("TURNOVER");
+              return;
+            }
+          }
+          if (this.ball.z <= 0) this.endPlay("INCOMPLETE");
+        }
+
+        if (this.camHoldTimer > 0) {
+          this.camHoldTimer -= 1 / 60;
+        } else {
+          const focusX = this.ball.x * 0.45;
+          const focusY = this.ball.y + 5 * YARD;
+          this.camX += (focusX - this.camX) * 0.08;
+          this.camY += (focusY - this.camY) * 0.08;
+        }
+
+        if (this.phase === "LIVE" || this.phase === "BALL_AIR") {
+          this.replayBuffer.push({
+            camX: this.camX, camY: this.camY,
+            ball: { ...this.ball },
+            offense: this.offense.map(p => ({ x: p.x, y: p.y, role: p.role, num: p.num, helmet: p.helmet })),
+            defense: this.defense.map(d => ({ x: d.x, y: d.y, role: d.role, num: d.num }))
+          });
+          if (this.replayBuffer.length > this.maxReplayFrames) this.replayBuffer.shift();
+        }
+        this.updateHUD();
+      },
+
+      drawPlayer(p, colorPrimary, colorSecondary, isOffense) {
+        const w = 13, h = 11;
+        ctx.save();
+        ctx.translate(p.x, -p.y);
+        ctx.fillStyle = "rgba(0,0,0,0.32)";
+        ctx.beginPath(); ctx.ellipse(0, 4, 11, 6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = colorPrimary;
+        ctx.strokeStyle = colorSecondary;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-w, -h * 0.5, w * 2, h, 5);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 9px Inter";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(p.num, 0, 1);
+        ctx.fillStyle = p.helmet || (isOffense ? colorSecondary : "#1e293b");
+        ctx.beginPath(); ctx.arc(0, -5, 6.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillRect(-3.5, isOffense ? -11.5 : 0.5, 7, 2);
+        if (this.ball.owner === p) {
+          ctx.strokeStyle = "#84cc16"; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.restore();
+      },
+
+      render() {
+        const vw = window.innerWidth, vh = window.innerHeight;
+        ctx.fillStyle = "#0b1120";
+        ctx.fillRect(0, 0, vw, vh);
+
+        const snap = this.phase === "REPLAY" ? this.replayBuffer[this.replayIndex] : null;
+        const cX = snap ? snap.camX : this.camX;
+        const cY = snap ? snap.camY : this.camY;
+        const scale = Math.min(vw / (FIELD_W + 180), 0.92);
+
+        ctx.save();
+        ctx.translate(vw / 2, vh * 0.56);
+        ctx.scale(scale, scale);
+        ctx.translate(-cX, cY);
+
+        const home = TEAMS[this.homeKey], away = TEAMS[this.awayKey];
+
+        const t = performance.now() * 0.004;
+        for (const c of this.crowdSeeds) {
+          const sx = c.side * (FIELD_W / 2 + 26 + c.row * 16);
+          const bob = Math.sin(t + c.phase) * 2.5;
+          ctx.fillStyle = c.isHome ? home.primary : away.primary;
+          ctx.beginPath();
+          ctx.arc(sx, -c.y + bob, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        for (let y = 0; y < 100; y += 5) {
+          ctx.fillStyle = (y / 5) % 2 === 0 ? "#166534" : "#15803d";
+          ctx.fillRect(-FIELD_W / 2, -(y + 5) * YARD, FIELD_W, 5 * YARD);
+        }
+
+        ctx.fillStyle = home.primary;
+        ctx.fillRect(-FIELD_W / 2, 0, FIELD_W, 10 * YARD);
+        ctx.fillStyle = away.primary;
+        ctx.fillRect(-FIELD_W / 2, -110 * YARD, FIELD_W, 10 * YARD);
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        ctx.font = "900 54px 'Chakra Petch'";
+        ctx.textAlign = "center";
+        ctx.fillText(home.name.toUpperCase(), 0, 5.5 * YARD);
+        ctx.fillText(away.name.toUpperCase(), 0, -104.5 * YARD);
+
+        ctx.strokeStyle = "rgba(255,255,255,0.75)";
+        ctx.lineWidth = 2;
+        for (let y = 0; y <= 100; y += 5) {
+          ctx.beginPath(); ctx.moveTo(-FIELD_W / 2, -y * YARD); ctx.lineTo(FIELD_W / 2, -y * YARD); ctx.stroke();
+          if (y > 0 && y < 100 && y % 10 === 0) {
+            const label = y <= 50 ? y : 100 - y;
+            ctx.fillStyle = "rgba(255,255,255,0.55)";
+            ctx.font = "bold 26px 'Chakra Petch'";
+            ctx.fillText(label, -FIELD_W / 2 + 52, -y * YARD + 8);
+            ctx.fillText(label, FIELD_W / 2 - 52, -y * YARD + 8);
+          }
+        }
+
+        ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(-FIELD_W / 2, -this.losYard * YARD); ctx.lineTo(FIELD_W / 2, -this.losYard * YARD); ctx.stroke();
+        ctx.strokeStyle = "#facc15"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(-FIELD_W / 2, -(this.losYard + this.toGo) * YARD); ctx.lineTo(FIELD_W / 2, -(this.losYard + this.toGo) * YARD); ctx.stroke();
+
+        if (this.phase === "PRESNAP") {
+          ctx.strokeStyle = "rgba(250, 204, 21, 0.75)";
+          ctx.lineWidth = 3;
+          ctx.setLineDash([8, 6]);
+          this.offense.forEach(p => {
+            if (!p.route || !p.route.length) return;
+            ctx.beginPath();
+            ctx.moveTo(p.x, -p.y);
+            p.route.forEach(wp => ctx.lineTo(wp.x, -wp.y));
+            ctx.stroke();
+          });
+          ctx.setLineDash([]);
+        }
+
+        const offList = snap ? snap.offense : this.offense;
+        const defList = snap ? snap.defense : this.defense;
+        offList.forEach(p => this.drawPlayer(p, home.primary, home.secondary, true));
+        defList.forEach(d => this.drawPlayer(d, away.primary, away.secondary, false));
+
+        const b = snap ? snap.ball : this.ball;
+        ctx.save();
+        ctx.translate(b.x, -b.y - b.z * 3);
+        ctx.fillStyle = "#78350f";
+        ctx.strokeStyle = "#fef3c7";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(0, 0, 5, 8, 0.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.restore();
+
+        ctx.restore();
+      },
+
+      loop() {
+        this.step();
+        this.render();
+        requestAnimationFrame(() => this.loop());
+      }
+    };
+
+    window.onload = () => Game.init();
+  </script>
+</body>
+</html>
